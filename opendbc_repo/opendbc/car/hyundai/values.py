@@ -151,6 +151,10 @@ class HyundaiFlags(IntFlag):
 
   HAS_BSM = 2 ** 27  # blind spot monitoring
 
+  # CAN FD Radar presents at bus1 ID 0x180 ~ 0x184
+  # (2 ** 27 is HAS_BSM upstream since sunnypilot v2026.003.000)
+  CANFD_RADAR = 2 ** 28
+
 
 @dataclass
 class HyundaiCarDocs(CarDocs):
