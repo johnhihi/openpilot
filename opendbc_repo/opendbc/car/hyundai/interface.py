@@ -72,6 +72,11 @@ class CarInterface(CarInterfaceBase):
         else:
           ret.flags |= HyundaiFlags.CANFD_ALT_GEARS.value
 
+      # CAN FD 0x180 - 0x184 have radar track information (32 bytes on A-CAN). Other buses
+      # can carry an unrelated 8-byte 0x180 (seen on E-CAN and CAM), so the length is checked.
+      if fingerprint[CAN.ACAN].get(0x180) == 32:
+        ret.flags |= HyundaiFlags.CANFD_RADAR.value
+
       cfgs = [get_safety_config(structs.CarParams.SafetyModel.hyundaiCanfd), ]
       if CAN.ECAN >= 4:
         cfgs.insert(0, get_safety_config(structs.CarParams.SafetyModel.noOutput))
@@ -131,6 +136,9 @@ class CarInterface(CarInterfaceBase):
     # Common longitudinal control setup
 
     ret.radarUnavailable = RADAR_START_ADDR not in fingerprint[1] or Bus.radar not in DBC[ret.carFingerprint]
+    # CAN FD radar tracks on 0x180 - 0x184 (CANFD_RADAR is only set in the CAN FD branch above)
+    if ret.flags & HyundaiFlags.CANFD_RADAR:
+      ret.radarUnavailable = False
     ret.openpilotLongitudinalControl = alpha_long and ret.alphaLongitudinalAvailable
     ret.pcmCruise = not ret.openpilotLongitudinalControl
     ret.startingState = True
