@@ -10,6 +10,7 @@ from opendbc.car import structs
 from opendbc.car.interfaces import CarInterfaceBase
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.selfdrive.car import hkg_low_speed_torque
 from openpilot.sunnypilot.selfdrive.controls.lib.nnlc.helpers import get_nn_model_path
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import set_speed_limit_assist_availability
 
@@ -131,4 +132,9 @@ def initialize_params(params) -> list[dict[str, Any]]:
     "ToyotaStopAndGoHack",
   ])
 
-  return [{k: params.get(k, return_default=True)} for k in keys]
+  params_list = [{k: params.get(k, return_default=True)} for k in keys]
+
+  # hyundai: opt-in CAN-FD low-speed torque (file-backed, see hkg_low_speed_torque.py)
+  params_list.append({hkg_low_speed_torque.PARAM_NAME: "1" if hkg_low_speed_torque.is_enabled() else "0"})
+
+  return params_list
