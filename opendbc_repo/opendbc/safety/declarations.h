@@ -338,6 +338,7 @@ typedef struct {
   bool hyundai_acc_main_on_prev;
   bool hyundai_acc_main_on_tx;
   uint32_t hyundai_acc_main_on_mismatches;
+  bool hyundai_canfd_rate_rt_active;  // jhn: HKG low-speed torque, larger rt window after a rate transition
 
   bool tesla_stock_aeb;
   // Only rising edges while controls are not allowed are considered for these systems:
@@ -425,6 +426,7 @@ typedef struct {
   bool hyundai_has_lda_button;
   bool hyundai_non_scc;
   bool hyundai_ccnc;
+  bool hyundai_canfd_dynamic_torque;  // jhn: HKG CAN-FD opt-in low-speed steering torque
 
   bool subaru_stop_and_go;
 

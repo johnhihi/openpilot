@@ -123,6 +123,11 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
     uint32_t rr = (GET_BYTES_LE(msg, 14, 2)) & 0x3FFFU;
     safety.vehicle_moving = (fl > HYUNDAI_STANDSTILL_THRSLD) || (fr > HYUNDAI_STANDSTILL_THRSLD) ||
                      (rl > HYUNDAI_STANDSTILL_THRSLD) || (rr > HYUNDAI_STANDSTILL_THRSLD);
+
+    // jhn: average of all 4 wheel speeds, for the HKG low-speed torque limits.
+    // Upstream dropped this when the CAN-FD limits stopped depending on speed.
+    // Conversion: raw * 0.03125 / 3.6 = m/s
+    UPDATE_VEHICLE_SPEED(((float)fr + (float)rr + (float)rl + (float)fl) / 4.0f * 0.03125f * KPH_TO_MS);
   }
 
   // cruise state
@@ -138,11 +143,43 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
 }
 
 static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
+  const struct lookup_t HYUNDAI_CANFD_MAX_TORQUE_LOOKUP = {
+    {9., 13., 17.},
+    {409., 409., 270.},
+  };
+  // With low-speed torque enabled, taper steering rate from 4/6 at 13 m/s
+  // to the stock 2/3 at 17 m/s. Safety decides independently of the controller.
+  const struct lookup_t HYUNDAI_CANFD_RATE_UP_LOOKUP = {
+    {13., 17., 17.},
+    {4., 2., 2.},
+  };
+  const struct lookup_t HYUNDAI_CANFD_RATE_DOWN_LOOKUP = {
+    {13., 17., 17.},
+    {6., 3., 3.},
+  };
+  const float rate_speed = vehicle_speed_ms(safety.vehicle_speed.min);
+  const int rate_up = safety_setup.hyundai_canfd_dynamic_torque ? ROUND(safety_interpolate(HYUNDAI_CANFD_RATE_UP_LOOKUP, rate_speed)) : 2;
+  const int rate_down = safety_setup.hyundai_canfd_dynamic_torque ? ROUND(safety_interpolate(HYUNDAI_CANFD_RATE_DOWN_LOOKUP, rate_speed)) : 3;
+  const int rt_delta = safety.desired_torque_last - safety.rt_torque_last;
+  const int rt_delta_abs = (rt_delta >= 0) ? rt_delta : -rt_delta;
+  // A full 250 ms window can span 27 frames. Preserve the larger window
+  // while the previous reference is still catching up after a rate transition.
+  if (safety_setup.hyundai_canfd_dynamic_torque && ((rate_down > 4) || (safety.hyundai_canfd_rate_rt_active && ((rt_delta_abs + rate_down) > 112)))) {
+    // Retain the larger window until the previous torque reference catches up.
+    safety.hyundai_canfd_rate_rt_active = true;
+  } else {
+    safety.hyundai_canfd_rate_rt_active = false;
+  }
+  // Cap the generic dynamic-limit tolerance at the nominal curve, including 270 at high speed.
+  const int max_torque = safety_setup.hyundai_canfd_dynamic_torque ?
+    ROUND(safety_interpolate(HYUNDAI_CANFD_MAX_TORQUE_LOOKUP, vehicle_speed_ms(safety.vehicle_speed.min))) : 270;
   const TorqueSteeringLimits HYUNDAI_CANFD_STEERING_LIMITS = {
-    .max_torque = 270,
-    .max_rt_delta = 112,
-    .max_rate_up = 2,
-    .max_rate_down = 3,
+    .max_torque = max_torque,
+    .dynamic_max_torque = safety_setup.hyundai_canfd_dynamic_torque,
+    .max_torque_lookup = HYUNDAI_CANFD_MAX_TORQUE_LOOKUP,
+    .max_rt_delta = safety.hyundai_canfd_rate_rt_active ? 162 : 112,
+    .max_rate_up = rate_up,
+    .max_rate_down = rate_down,
     .driver_torque_allowance = 250,
     .driver_torque_multiplier = 2,
     .type = TorqueDriverLimited,
@@ -225,6 +262,7 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
 static safety_config hyundai_canfd_init(uint16_t param) {
   const uint16_t HYUNDAI_PARAM_CANFD_LKA_STEER_MSG_ALT = 128;
   const uint16_t HYUNDAI_PARAM_CANFD_ALT_BUTTONS = 32;
+  const uint16_t HYUNDAI_PARAM_CANFD_DYNAMIC_TORQUE = 1024;
 
   static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_TX_MSGS[] = {
     HYUNDAI_CANFD_LKA_STEER_MSG_COMMON_TX_MSGS(0, 1)
@@ -283,6 +321,8 @@ static safety_config hyundai_canfd_init(uint16_t param) {
 
   safety_setup.hyundai_canfd_alt_buttons = GET_FLAG(param, HYUNDAI_PARAM_CANFD_ALT_BUTTONS);
   safety_setup.hyundai_canfd_lka_steer_msg_alt = GET_FLAG(param, HYUNDAI_PARAM_CANFD_LKA_STEER_MSG_ALT);
+  safety_setup.hyundai_canfd_dynamic_torque = GET_FLAG(param, HYUNDAI_PARAM_CANFD_DYNAMIC_TORQUE);
+  safety.hyundai_canfd_rate_rt_active = false;
 
   const bool ice_gas = !safety_setup.hyundai_ev_gas_signal && !safety_setup.hyundai_hybrid_gas_signal;
 

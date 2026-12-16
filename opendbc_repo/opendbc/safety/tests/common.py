@@ -1153,7 +1153,7 @@ class SafetyTest(SafetyTestBase):
               continue
 
             # overlapping TX addrs, but they're not actuating messages for either car
-            if attr == 'TestHyundaiCanfdLKASteeringLongEV' and current_test.startswith('TestToyota'):
+            if attr in ('TestHyundaiCanfdLKASteeringLongEV', 'TestHyundaiCanfdDynamicTorqueLKASLong') and current_test.startswith('TestToyota'):
               tx = list(filter(lambda m: m[0] not in [0x160, ], tx))
             if attr.startswith('TestHyundaiCanfdLFASteeringCCNC') and current_test.startswith('TestSubaruPreglobal'):
               tx = list(filter(lambda m: m[0] not in [0x161, ], tx))
