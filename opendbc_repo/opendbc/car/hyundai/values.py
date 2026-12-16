@@ -34,6 +34,13 @@ class CarControllerParams:
       self.STEER_DELTA_UP = 2
       self.STEER_DELTA_DOWN = 3
 
+      if CP.flags & HyundaiFlags.CANFD_DYNAMIC_TORQUE:
+        self.STEER_MAX = 409
+        self.STEER_MAX_LOOKUP = ([9., 13., 17.], [409, 409, 270])
+        # Opt-in rate envelope: 4/6 through 13 m/s, taper to 2/3 at 17 m/s.
+        self.STEER_DELTA_UP_LOOKUP = ([13., 17.], [4, 2])
+        self.STEER_DELTA_DOWN_LOOKUP = ([13., 17.], [6, 3])
+
     # To determine the limit for your car, find the maximum value that the stock LKAS will request.
     # If the max stock LKAS request is <384, add your car to this list.
     elif CP.carFingerprint in (CAR.GENESIS_G80, CAR.HYUNDAI_ELANTRA, CAR.HYUNDAI_ELANTRA_GT_I30, CAR.HYUNDAI_IONIQ,
@@ -68,6 +75,7 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEER_MSG_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
+  CANFD_DYNAMIC_TORQUE = 1024
 
 
 # Hyundai/Kia/Genesis SCC (Smart Cruise Control) and steering architecture:
@@ -151,6 +159,10 @@ class HyundaiFlags(IntFlag):
 
   # CAN FD Radar presents at bus1 ID 0x180 ~ 0x184
   CANFD_RADAR = 2 ** 27
+
+  # Set at initialization only when the HKG low-speed torque setting is enabled.
+  # (2 ** 27 is taken by CANFD_RADAR on this branch.)
+  CANFD_DYNAMIC_TORQUE = 2 ** 28
 
 
 @dataclass

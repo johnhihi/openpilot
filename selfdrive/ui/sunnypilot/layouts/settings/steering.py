@@ -7,7 +7,10 @@ See the LICENSE.md file in the root directory for more details.
 from cereal import car
 from enum import IntEnum
 
+from opendbc.sunnypilot.car.hyundai.torque import supports_low_speed_torque
+
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.selfdrive.car import hkg_low_speed_torque
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, simple_button_item_sp, option_item_sp, LineSeparatorSP
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -96,6 +99,13 @@ class SteeringLayout(Widget):
       title=lambda: tr("Neural Network Lateral Control (NNLC)"),
       description=""
     )
+    # File-backed (not a Params key): this prebuilt release cannot register new param keys.
+    self._hkg_low_speed_torque_toggle = toggle_item_sp(
+      title=lambda: tr("HKG Low-Speed Steering Torque (Experimental)"),
+      description=self._hkg_low_speed_torque_description,
+      initial_state=hkg_low_speed_torque.is_enabled(),
+      callback=hkg_low_speed_torque.set_enabled,
+    )
 
     items = [
       self._mads_toggle,
@@ -111,8 +121,23 @@ class SteeringLayout(Widget):
       self._torque_customization_button,
       LineSeparatorSP(40),
       self._nnlc_toggle,
+      LineSeparatorSP(40),
+      self._hkg_low_speed_torque_toggle,
     ]
     return items
+
+  @staticmethod
+  def _hkg_low_speed_torque_description():
+    description = tr("Raise the CAN-FD steering torque limit from 270 to 409 below 46.8 km/h (back to 270 by 61.2 km/h) " +
+                     "and allow faster torque ramp (4/6). Panda safety enforces the same curve. Default: off. " +
+                     "Change only offroad; applies next drive. 409 is an experimental value not validated on every EPS.")
+    if ui_state.CP is None:
+      status = tr("Start the vehicle to check vehicle compatibility.")
+    elif not supports_low_speed_torque(ui_state.CP):
+      status = tr("Unavailable for this vehicle. Requires compatible HKG CAN-FD torque steering.")
+    else:
+      status = tr("Compatible HKG CAN-FD vehicle detected.")
+    return f"<b>{status}</b><br><br>{description}"
 
   def _set_current_panel(self, panel: PanelType):
     self._current_panel = panel
@@ -142,6 +167,7 @@ class SteeringLayout(Widget):
     self._nnlc_toggle.action_item.set_enabled(ui_state.is_offroad() and torque_allowed and not enforce_torque_enabled)
     self._torque_control_toggle.action_item.set_enabled(ui_state.is_offroad() and torque_allowed and not nnlc_enabled)
     self._torque_customization_button.action_item.set_enabled(self._torque_control_toggle.action_item.get_state())
+    self._hkg_low_speed_torque_toggle.action_item.set_enabled(ui_state.is_offroad() and supports_low_speed_torque(ui_state.CP))
 
   def _render(self, rect):
     if self._current_panel == PanelType.LANE_CHANGE:
@@ -155,4 +181,5 @@ class SteeringLayout(Widget):
 
   def show_event(self):
     self._set_current_panel(PanelType.STEERING)
+    self._hkg_low_speed_torque_toggle.action_item.set_state(hkg_low_speed_torque.is_enabled())
     self._scroller.show_event()
