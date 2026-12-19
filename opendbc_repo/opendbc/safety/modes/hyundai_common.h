@@ -22,6 +22,7 @@ enum {
   HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE = 2,
   HYUNDAI_PARAM_SP_HAS_LDA_BUTTON = 4,
   HYUNDAI_PARAM_SP_NON_SCC = 8,
+  HYUNDAI_PARAM_SP_ESCC_CANFD = 16,
 };
 
 // common state
@@ -52,6 +53,13 @@ bool hyundai_alt_limits_2 = false;
 // ESCC
 extern bool hyundai_escc;
 bool hyundai_escc = false;
+
+// ESCC for CAN-FD radar-SCC platforms: a standalone interceptor panda at the radar
+// blocks the radar's SCC_CONTROL and forwards its real ADRV_0x160 (AEB), so the radar
+// is not disabled and ADRV_0x160 is not sent by openpilot. Auto-detected from the
+// interceptor's 0x2AB beacon (see interface.py's _get_params_sp).
+extern bool hyundai_escc_canfd;
+bool hyundai_escc_canfd = false;
 
 extern bool hyundai_longitudinal_main_cruise_toggleable;
 bool hyundai_longitudinal_main_cruise_toggleable = false;
@@ -87,6 +95,7 @@ void hyundai_common_init(uint16_t param) {
   hyundai_alt_limits_2 = GET_FLAG(param, HYUNDAI_PARAM_ALT_LIMITS_2);
 
   hyundai_escc = GET_FLAG(current_safety_param_sp, HYUNDAI_PARAM_SP_ESCC);
+  hyundai_escc_canfd = GET_FLAG(current_safety_param_sp, HYUNDAI_PARAM_SP_ESCC_CANFD);
   hyundai_longitudinal_main_cruise_toggleable = GET_FLAG(current_safety_param_sp, HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE);
   hyundai_has_lda_button = GET_FLAG(current_safety_param_sp, HYUNDAI_PARAM_SP_HAS_LDA_BUTTON);
   hyundai_non_scc = GET_FLAG(current_safety_param_sp, HYUNDAI_PARAM_SP_NON_SCC);
