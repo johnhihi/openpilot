@@ -426,7 +426,8 @@ typedef struct {
   bool hyundai_has_lda_button;
   bool hyundai_non_scc;
   bool hyundai_ccnc;
-  bool hyundai_canfd_dynamic_torque;  // jhn: HKG CAN-FD opt-in low-speed steering torque
+  bool hyundai_canfd_dynamic_torque;
+  bool hyundai_escc_canfd;  // jhn: ESCC for CAN-FD radar-SCC (interceptor at the radar)  // jhn: HKG CAN-FD opt-in low-speed steering torque
 
   bool subaru_stop_and_go;
 

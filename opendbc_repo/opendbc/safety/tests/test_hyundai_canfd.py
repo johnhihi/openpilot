@@ -587,5 +587,64 @@ class TestHyundaiCanfdDynamicTorqueLFALong(HyundaiCanfdDynamicTorqueBase, TestHy
   pass
 
 
+# ESCC for CAN-FD radar-SCC cars: the radar is not disabled and its real ADRV_0x160 (AEB)
+# is forwarded onto bus 0 by the standalone interceptor, so openpilot must not send
+# ADRV_0x160 or radar tester present, and seeing ADRV_0x160 on bus 0 is not a relay malfunction
+class TestHyundaiCanfdLFASteeringLongEsccBase(TestHyundaiCanfdLFASteeringLongBase):
+
+  TX_MSGS = [[0x12A, 0], [0x1E0, 0], [0x1A0, 0], [0x1CF, 2]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x12A, 0x1E0, 0x1a0)}  # LFA, LFAHDA_CLUSTER, SCC_CONTROL
+  FWD_BLACKLISTED_ADDRS = {2: [0x12a, 0x1e0, 0x1a0]}
+
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    if cls.__name__ in ("TestHyundaiCanfdLFASteeringLongEsccBase", "TestHyundaiCanfdLFASteeringLongEscc",
+                        "TestHyundaiCanfdLFASteeringLongAltButtonsEscc"):
+      raise unittest.SkipTest
+
+  def setUp(self):
+    self._safety_param_sp = HyundaiSafetyFlagsSP.ESCC_CANFD
+    libsafety_py.libsafety.set_current_safety_param_sp(self._safety_param_sp)
+    super().setUp()
+
+  def tearDown(self):
+    # safety_param_sp is global in libsafety and not reset by set_safety_hooks
+    self.safety.set_current_safety_param_sp(0)
+
+  def test_tester_present_allowed(self, ecu_disable: bool = True):
+    hyundai_common.HyundaiLongitudinalBase.test_tester_present_allowed(self, ecu_disable=False)
+
+  def _rx_common_rx_checks(self):
+    self.assertTrue(self._rx(self._user_gas_msg(0)))
+    self.assertTrue(self._rx(self._user_brake_msg(0)))
+    self.assertTrue(self._rx(self._speed_msg(0)))
+    self.assertTrue(self._rx(self._torque_driver_msg(0)))
+    self.assertTrue(self._rx(self._button_msg(0)))
+
+  def test_radar_adrv_0x160_rx_check(self):
+    self._rx_common_rx_checks()
+    self.assertFalse(self.safety.safety_config_valid())
+    self.assertTrue(self._rx(common.make_msg(0, 0x160, 16)))
+    self.assertTrue(self.safety.safety_config_valid())
+
+
+@parameterized_class([c for c in ALL_GAS_EV_HYBRID_COMBOS if c["SCC_BUS"] == 0])
+class TestHyundaiCanfdLFASteeringLongEscc(TestHyundaiCanfdLFASteeringLongEsccBase):
+  pass
+
+
+@parameterized_class([c for c in ALL_GAS_EV_HYBRID_COMBOS if c["SCC_BUS"] == 0])
+class TestHyundaiCanfdLFASteeringLongAltButtonsEscc(TestHyundaiCanfdLFASteeringLongEsccBase, TestHyundaiCanfdLFASteeringAltButtonsBase):
+
+  @property
+  def SAFETY_PARAM(self):
+    return HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.CANFD_ALT_BUTTONS | self.EXTRA_SAFETY_PARAM
+
+  def test_acc_cancel(self):
+    # Alt buttons does not use SCC_CONTROL to cancel if longitudinal
+    pass
+
+
 if __name__ == "__main__":
   unittest.main()

@@ -27,6 +27,15 @@
 #define HYUNDAI_CANFD_SCC_CONTROL_COMMON_TX_MSGS(e_can, longitudinal) \
   {0x1A0, (e_can), 32, .check_relay = (longitudinal)},  /* SCC_CONTROL */ \
 
+// *** ESCC for CAN-FD radar-SCC (LFA steering) platforms ***
+// On these cars the front radar sends both SCC_CONTROL and ADRV_0x160 (AEB) on E-CAN,
+// so disabling it for openpilot longitudinal also loses stock AEB. A standalone
+// interceptor panda (separate firmware, never connected to a host) spliced at the
+// radar's connector blocks only the radar's SCC_CONTROL while openpilot's own is
+// present, forwards everything else, and injects a 0x2AB beacon used for detection.
+// This safety mode only adjusts TX/RX for that case: see
+// HYUNDAI_CANFD_LFA_STEERING_ESCC_LONG_TX_MSGS.
+
 // *** Addresses checked in rx hook ***
 #define HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(pt_bus)                                                                  \
   {.msg = {{0x35, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true},                  \
@@ -50,6 +59,10 @@
   {.msg = {{0x1aa, (pt_bus), 16, 50U, .ignore_checksum = true, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 // SCC_CONTROL (from ADAS unit or camera)
+// ESCC for CAN-FD: the radar's real ADRV_0x160 (AEB), forwarded onto bus 0 by the interceptor
+#define HYUNDAI_CANFD_ESCC_ADRV_RX_CHECK                                                                                            \
+  {.msg = {{0x160, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
 #define HYUNDAI_CANFD_SCC_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x1a0, (scc_bus), 32, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
@@ -310,6 +323,16 @@ static safety_config hyundai_canfd_init(uint16_t param) {
     {0x7D0, 0, 8, .check_relay = false},  // tester present for radar ECU disable
   };
 
+  // ESCC: the radar stays enabled and its real ADRV_0x160 (AEB) is forwarded onto bus 0
+  // by the interceptor, so no ADRV_0x160 (it would trip relay malfunction) and no radar
+  // disable. SCC_CONTROL keeps check_relay: if the interceptor ever lets the radar's own
+  // SCC_CONTROL through, that is caught as a relay malfunction.
+  static const CanMsg HYUNDAI_CANFD_LFA_STEERING_ESCC_LONG_TX_MSGS[] = {
+    HYUNDAI_CANFD_CRUISE_BUTTON_TX_MSGS(2)
+    HYUNDAI_CANFD_LFA_STEERING_COMMON_TX_MSGS(0)
+    HYUNDAI_CANFD_SCC_CONTROL_COMMON_TX_MSGS(0, true)
+  };
+
   // ADRV_0x160 is checked for relay malfunction
 #define HYUNDAI_CANFD_LFA_STEERING_CAMERA_SCC_TX_MSGS(longitudinal) \
     HYUNDAI_CANFD_CRUISE_BUTTON_TX_MSGS(2) \
@@ -402,6 +425,45 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         }
       } else {
         SET_TX_MSGS(HYUNDAI_CANFD_LFA_STEERING_LONG_TX_MSGS, ret);
+      }
+
+      if (safety_setup.hyundai_escc_canfd) {
+        // the radar's ADRV_0x160 must keep arriving through the interceptor
+        static const RxCheck hyundai_canfd_escc_long_rx_checks[] = {
+          HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
+          HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
+          HYUNDAI_CANFD_ESCC_ADRV_RX_CHECK
+        };
+        static const RxCheck hyundai_canfd_escc_long_ice_rx_checks[] = {
+          HYUNDAI_CANFD_ICE_GAS_ADDR_CHECK(0)
+          HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
+          HYUNDAI_CANFD_ESCC_ADRV_RX_CHECK
+        };
+        static const RxCheck hyundai_canfd_alt_buttons_escc_long_rx_checks[] = {
+          HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
+          HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
+          HYUNDAI_CANFD_ESCC_ADRV_RX_CHECK
+        };
+        static const RxCheck hyundai_canfd_alt_buttons_escc_long_ice_rx_checks[] = {
+          HYUNDAI_CANFD_ICE_GAS_ADDR_CHECK(0)
+          HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
+          HYUNDAI_CANFD_ESCC_ADRV_RX_CHECK
+        };
+
+        if (safety_setup.hyundai_canfd_alt_buttons) {
+          if (ice_gas) {
+            SET_RX_CHECKS(hyundai_canfd_alt_buttons_escc_long_ice_rx_checks, ret);
+          } else {
+            SET_RX_CHECKS(hyundai_canfd_alt_buttons_escc_long_rx_checks, ret);
+          }
+        } else {
+          if (ice_gas) {
+            SET_RX_CHECKS(hyundai_canfd_escc_long_ice_rx_checks, ret);
+          } else {
+            SET_RX_CHECKS(hyundai_canfd_escc_long_rx_checks, ret);
+          }
+        }
+        SET_TX_MSGS(HYUNDAI_CANFD_LFA_STEERING_ESCC_LONG_TX_MSGS, ret);
       }
     }
   } else {
