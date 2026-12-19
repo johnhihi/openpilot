@@ -9,6 +9,7 @@ from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.radar_interface import RadarInterface
 
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
+from opendbc.sunnypilot.car.hyundai.escc_canfd import ESCC_CANFD_MSG
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP
 
@@ -188,6 +189,15 @@ class CarInterface(CarInterfaceBase):
       ret.safetyParam |= HyundaiSafetyFlagsSP.ESCC
       stock_cp.radarUnavailable = False
 
+    # ESCC for CAN-FD: the interceptor at the radar injects an 8-byte 0x2AB beacon on E-CAN.
+    # Only radar-SCC LFA steering cars, the topology it is built for (see escc_canfd.py).
+    if (stock_cp.flags & HyundaiFlags.CANFD) and (stock_cp.flags & HyundaiFlags.CANFD_RADAR_SCC) and not lka_steering and \
+       fingerprint[CAN.ECAN].get(ESCC_CANFD_MSG) == 8:
+      ret.flags |= HyundaiFlagsSP.ENHANCED_SCC_CANFD.value
+
+    if ret.flags & HyundaiFlagsSP.ENHANCED_SCC_CANFD:
+      ret.safetyParam |= HyundaiSafetyFlagsSP.ESCC_CANFD
+
     if stock_cp.flags & HyundaiFlags.HAS_LDA_BUTTON:
       ret.safetyParam |= HyundaiSafetyFlagsSP.HAS_LDA_BUTTON
 
@@ -241,7 +251,7 @@ class CarInterface(CarInterfaceBase):
       communication_control = bytes([uds.SERVICE_TYPE.COMMUNICATION_CONTROL, 0x80 | uds.CONTROL_TYPE.DISABLE_RX_DISABLE_TX, uds.MESSAGE_TYPE.NORMAL])
 
     if CP.openpilotLongitudinalControl and not ((CP.flags & (HyundaiFlags.CANFD_CAMERA_SCC | HyundaiFlags.CAMERA_SCC)) or
-                                                (CP_SP.flags & HyundaiFlagsSP.ENHANCED_SCC)):
+                                                (CP_SP.flags & (HyundaiFlagsSP.ENHANCED_SCC | HyundaiFlagsSP.ENHANCED_SCC_CANFD))):
       addr, bus = 0x7d0, CanBus(CP).ECAN if CP.flags & HyundaiFlags.CANFD else 0
       if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG.value:
         addr, bus = 0x730, CanBus(CP).ECAN
