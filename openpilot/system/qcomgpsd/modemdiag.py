@@ -1,7 +1,9 @@
+import errno
 import select
+import time
 from struct import pack, unpack_from, calcsize
 
-from openpilot.common.serial import Serial
+from openpilot.common.serial import Serial, SerialException
 
 
 def _gen_crc16_reflected_table(poly: int) -> list[int]:
@@ -31,8 +33,23 @@ class ModemDiag:
     self.serial = self.open_serial()
     self.pend = b''
 
+  # The modem's USB ports enumerate together, and udev applies the DIAG port's group/mode
+  # (root:dialout 0660) a few ms after the node appears. wait_for_modem() only waits for the AT
+  # port, so on some boots the DIAG port is opened inside that window and fails with EACCES.
+  OPEN_RETRY_ERRNOS = (errno.EACCES, errno.EPERM, errno.ENOENT)
+  OPEN_RETRY_TIMEOUT = 10.0
+  OPEN_RETRY_DELAY = 0.1
+
   def open_serial(self):
-    serial = Serial("/dev/ttyUSB0", baudrate=115200, rtscts=True, dsrdtr=True, timeout=0, exclusive=True)
+    deadline = time.monotonic() + self.OPEN_RETRY_TIMEOUT
+    while True:
+      try:
+        serial = Serial("/dev/ttyUSB0", baudrate=115200, rtscts=True, dsrdtr=True, timeout=0, exclusive=True)
+        break
+      except SerialException as e:
+        if e.errno not in self.OPEN_RETRY_ERRNOS or time.monotonic() >= deadline:
+          raise
+        time.sleep(self.OPEN_RETRY_DELAY)
     serial.flush()
     serial.reset_input_buffer()
     serial.reset_output_buffer()
